@@ -71,7 +71,11 @@ class WeightedScore:
     USE_DAILY: bool = True
     HORIZON_BARS: int = 60
     TARGET_CLIP_SD: float = 3.0
-    TRAIN_DAYS: int = 365
+    # Chosen 2026-12-04 (was 365): walk-forward over 899 TSLA sessions (2023-05..2026-12, refit every 5, live EXITS,
+    # two refit-grid offsets) at 30-365 days and all history. 90 days or less loses after spread (-0.2..+0.2% per
+    # trade, up to 2x the trades); 150-365 is a plateau within noise; 180 is the shortest window solid on both
+    # offsets: +0.65% per trade, edge t 5.2-5.5, every year positive (365: +0.9%, t 5.4-5.6); all history t 2.3.
+    TRAIN_DAYS: int = 180
     # L1 strengths tried (on standardized votes, target in bp); the one with the best correlation on the last
     # VALIDATION_SHARE of the training data (still before the model's use) is refitted on all of it
     ALPHAS: tuple[float, ...] = (0.1, 0.3, 1.0, 3.0)
