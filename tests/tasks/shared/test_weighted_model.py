@@ -50,7 +50,7 @@ def _model(**overrides) -> WeightedModel:
         center=0.0,
         entry_threshold=1.0,
         horizon_bars=1,
-        alpha=0.1,
+        alphas=[0.1],
         trained_from=date(2026, 1, 1),
         trained_to=date(2026, 1, 2),
     )

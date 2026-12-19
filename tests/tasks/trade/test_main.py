@@ -105,7 +105,7 @@ class Test_ScoreLogging(TestCase):
             center=0.5,
             entry_threshold=13.0,
             horizon_bars=60,
-            alpha=0.1,
+            alphas=[0.1],
             trained_from=date(2026, 1, 1),
             trained_to=date(2026, 1, 2),
         )

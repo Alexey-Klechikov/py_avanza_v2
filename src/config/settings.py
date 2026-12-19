@@ -76,10 +76,15 @@ class WeightedScore:
     # trade, up to 2x the trades); 150-365 is a plateau within noise; 180 is the shortest window solid on both
     # offsets: +0.65% per trade, edge t 5.2-5.5, every year positive (365: +0.9%, t 5.4-5.6); all history t 2.3.
     TRAIN_DAYS: int = 180
-    # L1 strengths tried (on standardized votes, target in bp); the one with the best correlation on the last
-    # VALIDATION_SHARE of the training data (still before the model's use) is refitted on all of it
+    # L1 strengths (on standardized votes, target in bp); the weights are the average of the fits at each of them.
+    # Chosen 2026-12-19 (was: the one strength that correlated best on the last 20% of the training data): the
+    # chooser flipped alpha on 27% of refits when the train window moved 2 days, and periods where it picked 1.0 or
+    # 3.0 made ~0. Walk-forward to 2026-12-18 (TSLA, 1030 sessions from 2022-11, weekly refits like the host and
+    # 5-session refits at offsets 0-4): the average beat the chooser in 5 of 6 alignments, weekly +0.94% vs +0.67%
+    # net/trade (edge t 4.0 vs 2.8, paired t 2.2, better before and after 2025), offsets paired t -0.1..+1.6. Still
+    # ~flat in 2026-07..12 (+0.15% vs -0.03%) and losing in 2026-12 (-1.2% vs -2.2%): it steadies the model, it does
+    # not fix the recent regime.
     ALPHAS: tuple[float, ...] = (0.1, 0.3, 1.0, 3.0)
-    VALIDATION_SHARE: float = 0.2
     # Chosen 2026-11-21 (was 0.95): walk-forward over 850 TSLA sessions (2023-07..2026-11-20, refit every 5, live
     # EXITS) at quantiles 0.75-0.99. Net per trade is flat (~+1%) from the top 25% to the top 5% of scores and worse
     # beyond, so a stricter threshold only drops trades: 0.85 +0.98%/trade, 1.3 trades/day, t 3.8 (before / from

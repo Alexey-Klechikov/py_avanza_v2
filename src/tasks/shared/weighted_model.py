@@ -30,7 +30,7 @@ class WeightedModel(BaseModel):
     center: float
     entry_threshold: float
     horizon_bars: int
-    alpha: float
+    alphas: list[float]  # L1 strengths whose fits were averaged into the weights
     trained_from: date
     trained_to: date
 
@@ -97,23 +97,6 @@ def _lasso(gram: np.ndarray, correlation: np.ndarray, alpha: float, max_sweeps: 
     return weights
 
 
-def _choose_alpha(standardized: np.ndarray, target: np.ndarray) -> float:
-    """The ALPHAS value whose fit on the earlier part of the data correlates best with the later part."""
-    fit_rows = int(len(target) * (1 - SETTINGS.WEIGHTED_SCORE.VALIDATION_SHARE))
-    fit_votes, validation_votes = standardized[:fit_rows], standardized[fit_rows:]
-    gram = fit_votes.T @ fit_votes / fit_rows
-    correlation = fit_votes.T @ target[:fit_rows] / fit_rows
-
-    best_alpha, best_correlation = SETTINGS.WEIGHTED_SCORE.ALPHAS[0], -np.inf
-    for alpha in SETTINGS.WEIGHTED_SCORE.ALPHAS:
-        prediction = validation_votes @ _lasso(gram, correlation, alpha)
-        validation_correlation = np.corrcoef(prediction, target[fit_rows:])[0, 1] if prediction.std() > 0 else -np.inf
-        if validation_correlation > best_correlation:
-            best_alpha, best_correlation = alpha, validation_correlation
-
-    return best_alpha
-
-
 def fit_model(votes: pd.DataFrame, bars: pd.DataFrame, is_train: np.ndarray) -> WeightedModel:
     """Fit the weights on the `is_train` rows of `votes` inside the trading window (`bars`: 2m bars with
     "Next Open", chronological)."""
@@ -136,9 +119,9 @@ def fit_model(votes: pd.DataFrame, bars: pd.DataFrame, is_train: np.ndarray) -> 
 
     # macOS Accelerate BLAS emits spurious matmul warnings on finite inputs; the result is checked instead
     with np.errstate(all="ignore"):
-        alpha = _choose_alpha(standardized, centered_target)
         gram = standardized.T @ standardized / len(standardized)
-        weights = _lasso(gram, standardized.T @ centered_target / len(standardized), alpha)
+        correlation = standardized.T @ centered_target / len(standardized)
+        weights = np.mean([_lasso(gram, correlation, alpha) for alpha in settings.ALPHAS], axis=0)
         train_score = standardized @ weights + target_mean
     if not (np.isfinite(weights).all() and np.isfinite(train_score).all()):
         raise ValueError("Weighted score fit produced non-finite weights")
@@ -155,7 +138,7 @@ def fit_model(votes: pd.DataFrame, bars: pd.DataFrame, is_train: np.ndarray) -> 
         center=center,
         entry_threshold=entry_threshold,
         horizon_bars=settings.HORIZON_BARS,
-        alpha=alpha,
+        alphas=list(settings.ALPHAS),
         trained_from=trained_days[0],
         trained_to=trained_days[-1],
     )
@@ -214,7 +197,8 @@ def train_weighted_model(history: pd.DataFrame, daily: pd.DataFrame) -> Weighted
     save_model(model)
 
     log.warning(
-        f"Weighted score: {len(model.weights)} of {votes.shape[1]} votes kept (alpha {model.alpha}), trained "
+        f"Weighted score: {len(model.weights)} of {votes.shape[1]} votes kept "
+        "(alphas {model.alphas} averaged), trained "
         f"{model.trained_from} - {model.trained_to}, entry |score| > {round(model.entry_threshold, 2)} bp",
     )
     for name, weight in sorted(model.weights.items(), key=lambda item: -abs(item[1])):
