@@ -124,13 +124,15 @@ def commit_summary(from_ref: str, to_ref: str) -> str:
 def docmost_server_config() -> dict | None:
     """The user's own `docmost` MCP server entry, so the headless run reaches Docmost without project settings."""
     configured = os.environ.get("DOCMOST_MCP_CONFIG")
-    if configured:
-        return json.loads(Path(configured).read_text(encoding="utf-8"))
-
-    user_config = Path.home() / ".claude.json"
-    if not user_config.is_file():
+    try:
+        if configured:
+            return json.loads(Path(configured).read_text(encoding="utf-8"))
+        user_config = json.loads((Path.home() / ".claude.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
         return None
-    server = json.loads(user_config.read_text(encoding="utf-8")).get("mcpServers", {}).get(DOCMOST_SERVER)
+
+    servers = user_config.get("mcpServers") if isinstance(user_config, dict) else None
+    server = servers.get(DOCMOST_SERVER) if isinstance(servers, dict) else None
     return {"mcpServers": {DOCMOST_SERVER: server}} if server else None
 
 
@@ -173,7 +175,7 @@ def _warn(message: str, from_ref: str, to_ref: str) -> int:
     return 0
 
 
-def main() -> int:
+def _run() -> int:
     if sys.argv[1:] not in ([], ["--working-tree"]):
         print(f"Usage: {sys.argv[0]} [--working-tree]", file=sys.stderr)
         return 64
@@ -233,6 +235,14 @@ def main() -> int:
     else:
         print(f"{HOOK_ID}: Docmost (Home -> pyAvanza) updated. {SKIP_HINT}")
     return 0
+
+
+def main() -> int:
+    try:
+        return _run()
+    except Exception as error:
+        print(f"{HOOK_ID}: {error!r}; skipping (advisory).", file=sys.stderr)
+        return 0
 
 
 if __name__ == "__main__":
