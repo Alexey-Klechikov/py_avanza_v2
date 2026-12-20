@@ -75,3 +75,12 @@ repos:
         stages: [pre-push]
         pass_filenames: false
         always_run: true
+
+      - id: business-logic-log
+        name: business-logic-log
+        entry: python3 .claude/hooks/pre_push_business_log.py
+        language: system
+        stages: [pre-push]
+        pass_filenames: false
+        always_run: true
+        verbose: true

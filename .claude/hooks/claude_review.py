@@ -79,6 +79,7 @@ def build_command(
     agent: str | None,
     allowed_tools: tuple[str, ...],
     disallowed_tools: tuple[str, ...],
+    extra_args: tuple[str, ...] = (),
 ) -> list[str]:
     command = [claude_binary, "-p", prompt]
     if agent:
@@ -97,6 +98,7 @@ def build_command(
             '{"disableAllHooks": true}',
             "--output-format",
             "text",
+            *extra_args,
         ],
     )
     max_budget = os.environ.get("CLAUDE_REVIEW_MAX_BUDGET_USD")
@@ -111,6 +113,7 @@ def run_claude(
     agent: str | None,
     allowed_tools: tuple[str, ...],
     disallowed_tools: tuple[str, ...],
+    extra_args: tuple[str, ...] = (),
 ) -> subprocess.CompletedProcess[str] | None:
     claude_binary = _find_claude_binary()
     if claude_binary is None:
@@ -123,6 +126,7 @@ def run_claude(
         agent=agent,
         allowed_tools=allowed_tools,
         disallowed_tools=disallowed_tools,
+        extra_args=extra_args,
     )
     raw_timeout = os.environ.get("CLAUDE_REVIEW_TIMEOUT_SECONDS", "")
     timeout_seconds = int(raw_timeout) if raw_timeout.isdigit() else DEFAULT_TIMEOUT_SECONDS
