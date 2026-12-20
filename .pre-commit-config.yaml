@@ -67,6 +67,7 @@ repos:
         stages: [pre-push]
         pass_filenames: false
         always_run: true
+        fail_fast: true  # a blocked push must not reach business-logic-log (Docmost)
 
       - id: code-review
         name: code-review
@@ -75,6 +76,7 @@ repos:
         stages: [pre-push]
         pass_filenames: false
         always_run: true
+        fail_fast: true  # a blocked push must not reach business-logic-log (Docmost)
 
       - id: business-logic-log
         name: business-logic-log
