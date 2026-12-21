@@ -60,23 +60,31 @@ repos:
 
   - repo: local
     hooks:
-      - id: documentation-alignment
-        name: documentation-alignment
-        entry: python3 .claude/hooks/pre_push_documentation.py
+      - id: claude-documentation-alignment
+        name: claude-documentation-alignment
+        entry: python3 .claude/base/hooks/pre_push_documentation.py
         language: system
         stages: [pre-push]
         pass_filenames: false
         always_run: true
         fail_fast: true  # a blocked push must not reach business-logic-log (Docmost)
 
-      - id: code-review
-        name: code-review
-        entry: python3 .claude/hooks/pre_push_code_review.py
+      - id: claude-code-review
+        name: claude-code-review
+        entry: python3 .claude/base/hooks/pre_push_review.py
         language: system
         stages: [pre-push]
         pass_filenames: false
         always_run: true
         fail_fast: true  # a blocked push must not reach business-logic-log (Docmost)
+
+      - id: claude-pr-review
+        name: claude-pr-review
+        entry: python3 .claude/base/hooks/pre_push_review.py --pr
+        language: system
+        stages: [manual]
+        pass_filenames: false
+        always_run: true
 
       - id: business-logic-log
         name: business-logic-log

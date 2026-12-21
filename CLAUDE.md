@@ -1,3 +1,5 @@
+@.claude/base/CLAUDE.md
+
 # pyAvanza_v2
 
 Python 3.13 trading bot: caches OHLCV data, turns TA indicators into a weighted multi-resolution score, paper-trades it, runs a live Avanza loop that can place real orders. Overview, runtime, and deploy flow: [README.md](README.md).
@@ -13,7 +15,7 @@ Python 3.13 trading bot: caches OHLCV data, turns TA indicators into a weighted 
 - `src/apis/{avanza,yahoo,telegram}/`: `client/` adapts payloads and retries (shapes in `client/models/`; Avanza auth in `src/apis/avanza/client/client.py`); `operators/` holds repo workflows (`watchlists.py`, `orders.py`, `portfolio.py`, `transactions.py`).
 - `src/services/ta/`: indicators (`operators.add_indicators`), their LONG/SHORT `Signal`, per-bar signal columns (`strategies/signals.py`). `services/trading/`: exit rules shared by backtest and live loop (`TrackedPosition`, `ExitLevels`). `services/storage/`: OHLCV cache (a new fetch replaces the stored candle with the same timestamp). `services/calendar/`: NYSE market hours in Stockholm time. `SETTINGS.TIME` is the trading window within the US session, in Stockholm time.
 - [src/config/settings.py](src/config/settings.py): trading window, risk controls, multiplier, backtest spread, signal source (`WEIGHTED_SCORE`, `LIVE_ORDERS`), indicator parameters. `src/utils/`: logging, constants, retry backoff.
-- [.github/workflows/deploy.yaml](.github/workflows/deploy.yaml): remote layout and cron (the only file under `.github/`). `.claude/`: agents, path-scoped rules, skills, pre-push hooks.
+- [.github/workflows/deploy.yaml](.github/workflows/deploy.yaml): remote layout and cron (the only file under `.github/`). `.claude/base/`: the shared, repository-agnostic Claude configuration (imported above); `.claude/`: this repository's inheriting agents and skills, rules, hook settings (`pre-push.json`), and repository-only hooks.
 
 ## Conventions
 - `src/task_*.py` and `src/development.py` stay thin: set handlers, call operators/tasks, own top-level exception and alert handling.
@@ -25,10 +27,10 @@ Python 3.13 trading bot: caches OHLCV data, turns TA indicators into a weighted 
 - `src/config/TSLA_weighted_model.json` is generated (`WeightedModel`) by `task_end_of_week.py` / `development.py` and read by the live loop and paper replay; preserve its schema and name. Weights may be hand-edited between refits.
 - Watchlist names are `DT_<direction>_<instrument>_<instrument_type>`; change `WatchlistNameComposition` and the operators together.
 - Alerts call `telegram-send` directly (machine-level config, fails at send time; no setting in `settings.py`); under `DRY_RUN` (`src/config/__init__.py`) they are only logged.
-- Python style, nesting, and complexity: `.claude/rules/pyavanza-python.md`.
+- Code standard: "Code Shape" in `.claude/base/CLAUDE.md` and the `review-code` skill; this repository's Python conventions: `.claude/rules/pyavanza-python.md`.
 
 ## Validation
-- Fast check: `uv run python -m compileall src .claude/hooks`. Types: `uvx pyright` (config `[tool.pyright]` in `pyproject.toml`, also read by Pylance; dev dependency `pandas-stubs` matches the stubs Pylance bundles). Bar frames are typed through `bar_index()` in `tasks/shared/bars.py`. Focused: `uv run pytest <path>`. Suite: `uv run pytest`. Dependencies: `uv lock`.
+- Fast check: `uv run python -m compileall src .claude`. Types: `uvx pyright` (config `[tool.pyright]` in `pyproject.toml`, also read by Pylance; dev dependency `pandas-stubs` matches the stubs Pylance bundles). Bar frames are typed through `bar_index()` in `tasks/shared/bars.py`. Focused: `uv run pytest <path>`. Suite: `uv run pytest`. Dependencies: `uv lock`.
 - Tests live in `tests/`, mirroring `src/` (`tests/<package>/test_<module>.py`); pytest uses `testpaths = ["tests"]`, `--import-mode=importlib`, and skips `integration` tests unless run with `-m integration`. Everything except `tests/apis/avanza/client/test_client.py` is credential-free; that file is integration coverage that needs `src/config/.env` and can hit the live account.
 - Never run `src/task_trade.py` to validate: `DRY_RUN` is `False` outside Darwin, so it can place live orders. `task_end_of_day.py` rewrites cached data and the paper journals; `task_end_of_week.py` rewrites `config/TSLA_weighted_model.json` and sends a Telegram summary. `src/development.py` currently defaults to `mode = "indicator_tuning"` (`tasks/backtest/indicator_tuning.py`, README "Indicator Tuning"); it, `weighted_holdout`, and `weighted_walk_forward` write no files, `weighted_training` writes the weighted model.
 
@@ -42,7 +44,7 @@ Python 3.13 trading bot: caches OHLCV data, turns TA indicators into a weighted 
 - Logs, `daily_trading_stats_TSLA.json`, and `paper_trades_TSLA_weighted.json` accumulate under `src/logs/` locally, `logs/` on the host.
 
 ## Docs And Automation
-- Update `README.md` and `CLAUDE.md` with changes to `src/apis/avanza/client/client.py`, `src/config/settings.py`, `src/services/storage/operators.py`, `src/tasks/shared/weighted_model.py`, `src/task_*.py`, or `deploy.yaml`; update `CLAUDE.md` with changes to `pyproject.toml`, `.pre-commit-config.yaml`, or `.claude/{hooks,agents,skills,rules}/`.
-- `git push` runs two blocking gates: `documentation-alignment` (`documenter` fixes stale docs, blocks if it edited) and `code-review` (`code-reviewer`, blocks on blocking findings); then the advisory `business-logic-log` (never blocks). Pre-check with `python3 .claude/hooks/pre_push_documentation.py --working-tree` or `pre_push_code_review.py --working-tree`; bypass once with `SKIP=<gate-id> git push`. A blocked gate prints a paste-ready Claude prompt that fixes everything, self-checks both gates, and commits; passes are recorded in `.git/claude-gates/`, so pushing identical content skips review. Details: `.claude/rules/claude-customizations.md`.
+- Which changes require `README.md` or `CLAUDE.md` updates: the `document-repo` skill's repository additions.
+- `git push` runs the two shared blocking gates (`.claude/base/CLAUDE.md` "Pre-Push Hooks"), then the advisory `business-logic-log` (never blocks). Repository specifics: `.claude/rules/claude-customizations.md`.
 - Business-logic record: Docmost space Home → page pyAvanza (current state), children Changelog (decisions, newest first) and Studies (research verdicts, rejected ideas); plain language, no code. `business-logic-log` updates the overview and Changelog on pushes to `main` that change trading behaviour; after a study or decision that changes no code, update Studies (or the overview) in the same session through the `docmost` MCP tools.
-- Agents: `code-reviewer` before a deploy or PR, `documenter` for doc drift, `refactorer` only for a requested behavior-preserving cleanup (logic gaps, layer and domain structure, dead code, comments and names). `/code-review-skill` and `/documentation-skill` run the first two in a forked context. Claude Code is the only agent tooling: do not reintroduce `AGENTS.md`, `.codex/`, `.agents/`, or Copilot customizations.
+- Agents and their skills: `code-reviewer` (`/review-code`) before a deploy or PR, `repo-documenter` (`/document-repo`) for doc drift, `refactorer` (`/refactor-code`) only for a requested behavior-preserving cleanup or to fix review findings, `tests-creator` (`/create-tests`) for tests. Claude Code is the only agent tooling (`.gitignore` keeps out Codex external-agent sync output).

@@ -1,0 +1,17 @@
+version 1.0.0
+.claude/base/CLAUDE.md
+.claude/base/README.md
+.claude/base/agents/code-reviewer.md
+.claude/base/agents/refactorer.md
+.claude/base/agents/repo-documenter.md
+.claude/base/agents/tests-creator.md
+.claude/base/bootstrap.py
+.claude/base/hooks/pre_push_common.py
+.claude/base/hooks/pre_push_documentation.py
+.claude/base/hooks/pre_push_review.py
+.claude/base/rules/agent-configuration.md
+.claude/base/rules/diagrams.md
+.claude/base/skills/create-tests/SKILL.md
+.claude/base/skills/document-repo/SKILL.md
+.claude/base/skills/refactor-code/SKILL.md
+.claude/base/skills/review-code/SKILL.md

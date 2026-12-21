@@ -15,22 +15,28 @@ import sys
 import tempfile
 from pathlib import Path
 
-from claude_review import (
+# The shared gate helpers live in the copied base
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "base" / "hooks"))
+
+from pre_push_common import (  # noqa: E402
     READ_ONLY_TOOLS,
+    WORKING_TREE,
     already_passed,
     blob_ids,
     build_review_diff,
+    changed_files_in_range,
+    git_lines,
+    load_hook_settings,
     parse_verdict,
     paste_block,
     record_pass,
+    resolve_review_range,
     review_fingerprint,
     run_claude,
     tagged_lines,
 )
-from git_range import WORKING_TREE, changed_files_in_range, git_lines, resolve_review_range
 
 HOOK_ID = "business-logic-log"
-FINGERPRINT_AGENT = "business-logic-log"
 VERDICT_PREFIX = "BUSINESS_LOG_VERDICT:"
 REPORT_PREFIXES = ("RECORDED:", "SKIPPED:", "FAILED:")
 SKIP_HINT = f"Skip once with `SKIP={HOOK_ID} git push`."
@@ -162,7 +168,6 @@ def _fingerprint(from_ref: str, to_ref: str, blobs: dict[str, str]) -> str | Non
     return review_fingerprint(
         hook_id=HOOK_ID,
         prompt_template=PROMPT_TEMPLATE,
-        agent=FINGERPRINT_AGENT,
         from_ref=from_ref,
         to_ref=to_ref,
         blobs=blobs,
@@ -184,7 +189,7 @@ def _run() -> int:
         print(f"{HOOK_ID}: not a push to main; skipping.")
         return 0
 
-    review_range = resolve_review_range(working_tree=sys.argv[1:] == ["--working-tree"])
+    review_range = resolve_review_range(load_hook_settings(), working_tree=sys.argv[1:] == ["--working-tree"])
     if review_range is None:
         print(f"{HOOK_ID}: no comparable remote ref for this push; skipping.")
         return 0

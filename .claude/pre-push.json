@@ -1,0 +1,9 @@
+{
+  "base_branch": "origin/main",
+  "generated_files": [
+    "uv.lock",
+    "src/config/*_weighted_model.json"
+  ],
+  "review_test_command": "uv run pytest -q",
+  "validation_instructions": "Validate with `uv run python -m compileall src .claude` and the focused `uv run pytest <path>` for each touched module."
+}

@@ -4,8 +4,18 @@ from __future__ import annotations
 
 import sys
 from dataclasses import dataclass
+from pathlib import Path
 
-from git_range import WORKING_TREE, changed_files_in_range, pushed_range_from_env, resolve_review_range
+# The shared gate helpers live in the copied base
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "base" / "hooks"))
+
+from pre_push_common import (  # noqa: E402
+    WORKING_TREE,
+    changed_files_in_range,
+    load_hook_settings,
+    pushed_range_from_env,
+    resolve_review_range,
+)
 
 
 @dataclass(frozen=True)
@@ -42,8 +52,9 @@ RULES = (
         exact_paths=(
             "pyproject.toml",
             ".pre-commit-config.yaml",
+            ".claude/pre-push.json",
         ),
-        prefixes=(".claude/hooks/", ".claude/agents/", ".claude/skills/"),
+        prefixes=(".claude/base/", ".claude/hooks/", ".claude/agents/", ".claude/skills/"),
         required_docs=("CLAUDE.md",),
         reason="Contributor workflow, agents, skills, or repository automation changed.",
     ),
@@ -106,9 +117,9 @@ def build_failure_message(findings: list[str], push_range: tuple[str, str] | Non
     return (
         f"Documentation alignment check failed. The {_describe_change_source(push_range)} "
         "requires a verified documentation pass.\n\n"
-        "In Claude Code, run `/documentation-skill` to verify the triggering changes and update the listed "
-        "documentation, commit the result, and push again. This deterministic check runs before the pre-push "
-        "/documentation-skill review and never edits files.\n\n" + "\n\n".join(findings)
+        "In Claude Code, run `/document-repo` to verify the triggering changes and update the listed "
+        "documentation, commit the result, and push again. This deterministic check never edits files.\n\n"
+        + "\n\n".join(findings)
     )
 
 
@@ -117,7 +128,7 @@ def main() -> int:
         print("Usage: check_documentation_alignment.py (upstream..working tree, or PRE_COMMIT_*_REF)", file=sys.stderr)
         return 64
 
-    push_range = pushed_range_from_env() or resolve_review_range(working_tree=True)
+    push_range = pushed_range_from_env() or resolve_review_range(load_hook_settings(), working_tree=True)
     changed_files = collect_changed_files(push_range)
     findings = find_missing_documentation(changed_files)
     if not findings:

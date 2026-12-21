@@ -90,9 +90,9 @@ target-version = ['py311']
 
 [tool.pyright]
 # Pylance reads this too: src/ is the import root (flat imports), checked at "standard" strictness
-include = ["src", "tests", ".claude/hooks"]
+include = ["src", "tests", ".claude"]
 exclude = ["**/__pycache__", ".venv"]
-extraPaths = ["src"]
+extraPaths = ["src", ".claude/base/hooks"]
 venvPath = "."
 venv = ".venv"
 pythonVersion = "3.13"
