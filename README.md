@@ -49,7 +49,7 @@ AVA_TOTP=...
 ```sh
 uv sync
 mkdir -p src/data
-uv run python -m compileall src .claude/hooks
+uv run python -m compileall src .claude
 uv run pytest tests/apis/yahoo/client/models/test_history_request.py
 ```
 
@@ -110,7 +110,7 @@ uv run python src/development.py
 ## Testing
 
 ```sh
-uv run python -m compileall src .claude/hooks
+uv run python -m compileall src .claude
 uv run pytest
 uv run pytest -m integration tests/apis/avanza/client/test_client.py
 ```
