@@ -7,7 +7,7 @@ pyAvanza_v2 is a Python trading bot for Tesla (TSLA) BULL and BEAR certificates 
 - Cache OHLCV history from Avanza or Yahoo Finance at minute, two-minute, five-minute, thirty-minute, hourly, and daily resolutions.
 - Fit a weighted score over indicator votes on several resolutions, and walk it forward out of sample.
 - Paper-trade the weighted score after each session, and refit the weighted score weekly.
-- Execute a live trading loop against Avanza on the weighted score while `SETTINGS.LIVE_ORDERS` is on (currently `True`).
+- Run a live trading loop on the weighted score: with real Avanza orders while `SETTINGS.LIVE_ORDERS` is on, on a paper account at real Avanza quotes while it is off (currently `False`: trading is paused).
 - Refresh watchlists and choose preferred BULL or BEAR instruments based on leverage and spread filters.
 - Record transaction summaries and daily trading stats, and send alerts through `telegram-send`.
 
@@ -80,9 +80,25 @@ uv run python src/development.py
 
 ## Signal Source
 
-`task_trade.py` trades the weighted score's signals while `SETTINGS.LIVE_ORDERS` is `True` (current setting); with `False` it only logs them as `[PAPER]` (a failure there is only logged) and places no orders (a held position then exits only at the end of the day, or when market data goes stale). The weighted score is also replayed after the close by `task_end_of_day.py` with the backtest simulator (`src/tasks/backtest/paper_trade.py`) into `paper_trades_TSLA_weighted.json` in the logs directory (re-running a session replaces its entry); `task_end_of_week.py` sends the journal's running total by Telegram. When trading live, compare the journal with `daily_trading_stats_TSLA.json`.
+`task_trade.py` trades the weighted score's signals with real orders while `SETTINGS.LIVE_ORDERS` is `True`; with `False` (current setting, paused 2026-12-22) the same loop trades a paper account instead (see Paused Trading). The weighted score is also replayed after the close by `task_end_of_day.py` with the backtest simulator (`src/tasks/backtest/paper_trade.py`) into `paper_trades_TSLA_weighted.json` in the logs directory (re-running a session replaces its entry); `task_end_of_week.py` sends the journal's running total by Telegram. When trading live, compare the journal with `daily_trading_stats_TSLA.json`.
 
 - `weighted` (`SETTINGS.WEIGHTED_SCORE`, `src/tasks/shared/votes.py`, `src/tasks/shared/weighted_model.py`): every indicator on every resolution votes (`dir`: +1 LONG, -1 SHORT, 0 otherwise). The defaults (30m, 60m and daily direction votes, 60-bar horizon, clipped target) come from a calibration on OMX (2024-11..2026-11); their TSLA walk-forward result is recorded in `settings.py`. `TRAIN_DAYS` is 180 (was 365): a TSLA walk-forward sweep found 90 days or less losing after spread and 150-365 days a plateau within noise, so 180 is the shortest reliable window (recorded in `settings.py`). Intraday `RESOLUTIONS` are built from the 2m cache and vote from the 2m bar that completes their bar; `USE_DAILY` adds the 1d cache's votes as of the previous session. An L1 linear fit gives each vote a weight on the underlying move over the next `HORIZON_BARS` (exit fill, capped at `TIME.END`; useless votes get 0), averaged over the L1 strengths `ALPHAS` (since 2026-12-19; picking one strength on a validation split flipped between refits and was worse in 5 of 6 walk-forward alignments, recorded in `settings.py`). BULL when the weighted score is above the training `ENTRY_QUANTILE`, BEAR below its negative (currently 0.85, the top 15% of training scores: per-trade profit is flat across thresholds, so a stricter one only drops trades; walk-forward recorded in `settings.py`). Positions exit by `SETTINGS.EXITS` (currently a 15% take-profit and a 5% stop loss on the x10 instrument, chosen on calibration data and confirmed once on the holdout, recorded in `settings.py`) and are held at most `HORIZON_BARS` completed bars (the move the score predicts), then sold at the next open or at `TIME.END`; signals are ignored while a position is held (`ExitLevels.hold_bars`, shared by the backtest simulator and `Trade.stop_loss`; a position found without a record after a restart counts its holding time from then). The model is `config/TSLA_weighted_model.json` (votes, weights, thresholds), refitted on the last `TRAIN_DAYS` by `task_end_of_week.py`; weights can be edited by hand between refits. `development.py` modes: `weighted_walk_forward` (refit every 5 sessions on the data before, trade the next ones; no files written), `weighted_training` (writes the model file), and the tuning modes below.
+
+## Paused Trading
+
+With `SETTINGS.LIVE_ORDERS = False` the live loop runs unchanged, but `PaperAccount` (`src/tasks/trade/paper_account.py`) replaces the real orders and portfolio: same signals, instrument choice, exits, and timing, no real orders. The real account is left alone, so a real TSLA position still held when trading is paused is not sold; the loop only logs a warning at its start. Watchlists on Avanza are still refreshed, to pick instruments.
+
+- A paper order fills at its limit once the instrument's real quote reaches it (buy: ask, sell: bid), checked when the loop reloads positions, about every 2 minutes. A take-profit touched only between two checks is therefore missed.
+- Every deal gets `SETTINGS.PAPER_CAPITAL` SEK, not compounded, so results are comparable and losses never stop the journal.
+- A loop restarted the same day resumes its open deal and order from the journal. After a crash without a restart, the open deal stays without a result.
+
+The journal is one file per session, `paper_live_TSLA_<YYYY-MM-DD>.json` in the logs directory, about 20 KB on a single line, replaced atomically after every bar and order. The home lab UI (`private-home_lab`) is meant to read it over SSH like the trade logs; `cat paper_live_TSLA_2026-12-*.json` gives a month as JSON Lines. Keep the field names stable (`PaperDay`):
+
+- `session`, `capital` (SEK per deal), `bull_above` / `bear_below` (score thresholds of the day), `active_order` (resting order or `null`: `side`, `instrument`, `price`, `volume`, `reason`).
+- `deals[]`: `instrument` (`id`, `name`, `type`, `direction` BULL/BEAR, `leverage`), `volume`, `opened_at`, `buy_price`, and, `null` while open, `closed_at`, `sell_price`, `exit_reason`, `result` (SEK), `capital_return` (fraction). `exit_reason` is `take_profit`, `stop_loss`, `holding_time`, or `sell` (end of day, stale market data, or repeated errors).
+- `bars[]`, one per completed 2m bar in the trading window: `bar_start`, `close` (TSLA), `score`, `signal` (`LONG`, `SHORT`, or `null`), `is_position_held` (`true`: a signal on this bar was ignored). Timestamps carry the UTC offset.
+
+To resume real trading, set `LIVE_ORDERS` to `True` and deploy.
 
 ## Indicator Tuning
 
@@ -104,7 +120,7 @@ uv run python src/development.py
 
 - `src/config/TSLA_weighted_model.json` locally and `config/TSLA_weighted_model.json` on the server: the weighted score's weights, refitted by `task_end_of_week.py`.
 - `src/data/*.pickle` locally and `data/*.pickle` on the server: OHLCV cache files.
-- `src/logs/*.log` locally and `logs/*.log` on the server: task logs, `daily_trading_stats_TSLA.json`, and the paper journal `paper_trades_TSLA_weighted.json`.
+- `src/logs/*.log` locally and `logs/*.log` on the server: task logs, `daily_trading_stats_TSLA.json` (written only when trading live), the paper replay journal `paper_trades_TSLA_weighted.json`, and, while trading is paused, `paper_live_TSLA_<date>.json`.
 - `uv.lock`: committed dependency lockfile for reproducible syncs.
 
 ## Testing

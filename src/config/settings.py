@@ -116,12 +116,18 @@ class TradeSettings:
     TIME: Time = field(default_factory=Time)
     EXITS: Exits = field(default_factory=Exits)
     WEIGHTED_SCORE: WeightedScore = field(default_factory=WeightedScore)
-    # True: task_trade places orders on the weighted score's signals. False: its signals are only logged as [PAPER].
+    # True: task_trade places real orders on the weighted score's signals. False: trading is paused; the same loop
+    # trades a paper account at real Avanza quotes (tasks/trade/paper_account.py) and journals every bar's score,
+    # signal, and deal into logs/paper_live_<NAME>_<date>.json. The real account is left alone.
     # Either way task_end_of_day replays the session into logs/paper_trades_<NAME>_weighted.json.
     # Switched on 2026-11-19, before the forward paper journal had confirmed the edge (holdout t < 2, see Exits).
     # config/TSLA_weighted_model.json was refitted on the current INDICATORS then (commit 2a13b81, trained
     # 2025-11-18..2026-11-18; a refit on 2026-11-19 reproduced its weights exactly).
-    LIVE_ORDERS: bool = True
+    # Paused 2026-12-22 after the live losses: walk-forward ~flat since 2026-07 (see ALPHAS).
+    LIVE_ORDERS: bool = False
+    # SEK put into every paper deal, about the live account's size. Fixed, not compounded: deals stay comparable and
+    # losses never stop the journal. Must cover the minimum order of 1200 SEK (Trade.buy).
+    PAPER_CAPITAL: int = 1500
 
     BUDGET: float = 1.0  # share of the account's total value put into one position
 

@@ -30,46 +30,45 @@ class Test_LastCompleteBar(TestCase):
 
 
 class Test_PickSignal(TestCase):
-    def _pick(self, live_orders: bool, fails: bool = False):
-        from dataclasses import replace
-        from unittest.mock import MagicMock, patch
+    def _pick(self, paper_account=None, fails: bool = False):
+        from unittest.mock import MagicMock
 
-        from config import SETTINGS
         from services.ta.strategies.models.signal import Signal
         from tasks.trade import main
 
-        market_data = MagicMock(weighted_score=None)
+        market_data = MagicMock(weighted_score=-4.2, latest_price=100.0, last_complete_close=99.5)
         market_data.weighted_signal.side_effect = ValueError("no model") if fails else None
         market_data.weighted_signal.return_value = Signal.SHORT
-        with patch.object(main, "SETTINGS", replace(SETTINGS, LIVE_ORDERS=live_orders)):
-            signal = main.TradingFlow(market_data)._pick_signal()
+        signal = main.TradingFlow(market_data, paper_account)._pick_signal()
 
         return signal, market_data, Signal
 
-    def test_paper_mode_trades_nothing_but_evaluates_the_signal(self):
-        signal, market_data, _ = self._pick(live_orders=False)
+    def test_paper_mode_journals_and_trades_the_signal(self):
+        from unittest.mock import MagicMock
 
-        assert signal is None
-        market_data.weighted_signal.assert_called_once()
+        paper_account = MagicMock()
+        signal, market_data, Signal = self._pick(paper_account)
+
+        assert signal == Signal.SHORT
+        paper_account.record_bar.assert_called_once_with(
+            bar_start=market_data.last_complete_bar_time,
+            close=99.5,
+            score=-4.2,
+            signal=Signal.SHORT,
+        )
 
     def test_live_orders_trade_the_weighted_signal(self):
-        signal, _, Signal = self._pick(live_orders=True)
+        signal, _, Signal = self._pick()
 
         assert signal == Signal.SHORT
 
-    def test_paper_mode_failure_is_only_logged(self):
-        signal, _, _ = self._pick(live_orders=False, fails=True)
-
-        assert signal is None
-
-    def test_live_orders_failure_propagates(self):
+    def test_failure_propagates_to_the_loop(self):
         with self.assertRaises(ValueError):
-            self._pick(live_orders=True, fails=True)
+            self._pick(fails=True)
 
 
 class Test_TimeBoxedFlow(TestCase):
     def test_signal_ignored_while_a_time_boxed_position_is_held(self):
-        from dataclasses import replace
         from unittest.mock import MagicMock, patch
 
         from config import SETTINGS
@@ -81,7 +80,6 @@ class Test_TimeBoxedFlow(TestCase):
         portfolio = MagicMock(positions=["held"], buying_power=10_000)
         flow = main.TradingFlow(market_data)
         with (
-            patch.object(main, "SETTINGS", replace(SETTINGS, LIVE_ORDERS=True)),
             patch.object(main, "datetime", MagicMock(now=lambda: datetime(2026, 11, 18, 12, 0))),
             patch.object(main, "get_trading_end_time", return_value=SETTINGS.TIME.END),
         ):
@@ -150,3 +148,41 @@ class Test_StartOfDay(TestCase):
         action, flow, main = self._action(held={"BULL": "held"}, active_order="order")
 
         assert action == main.FlowAction.DO_NOTHING and flow.direction_buy is None
+
+
+class Test_TradePaused(TestCase):
+    def test_paused_loop_never_builds_the_real_orders(self):
+        from dataclasses import replace
+        from unittest.mock import MagicMock, patch
+
+        from config import SETTINGS
+        from tasks.trade import main
+
+        flow = MagicMock()
+        flow.get_action.return_value = main.FlowAction.EXIT_TRADING
+        with (
+            patch.object(main, "SETTINGS", replace(SETTINGS, LIVE_ORDERS=False)),
+            patch.object(main, "MarketData"),
+            patch.object(main, "Watchlists"),
+            patch.object(main, "Orders") as orders,
+            patch.object(main, "Transactions") as transactions,
+            patch.object(main, "Portfolio", return_value=MagicMock(positions=[])),
+            patch.object(main, "PaperAccount") as paper_account,
+            patch.object(main, "Trade") as trade,
+            patch.object(main, "TradingFlow", return_value=flow),
+            patch.object(
+                main,
+                "datetime",
+                MagicMock(
+                    now=lambda: datetime(2026, 12, 22, 16, 20),
+                    combine=datetime.combine,
+                    today=lambda: datetime(2026, 12, 22),
+                ),
+            ),
+        ):
+            main.trade()
+
+        orders.assert_not_called()
+        transactions.assert_not_called()
+        assert trade.call_args.kwargs["orders"] is trade.call_args.kwargs["portfolio"] is paper_account.return_value
+        paper_account.return_value.finish_day.assert_called_once()

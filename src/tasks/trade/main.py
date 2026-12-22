@@ -18,10 +18,10 @@ from config import DRY_RUN, SETTINGS
 from services.calendar.operators import get_trading_end_time, is_market_closed
 from services.storage.operators import Storage
 from services.ta.strategies.models.signal import Signal
-from services.trading.tracked_position import ExitLevels
 from tasks.shared.bars import BAR_DURATION, bar_index
 from tasks.shared.weighted_model import WEIGHTED_LEVELS, WeightedModel, load_model, weighted_signal
 from tasks.trade.models import Direction, FlowAction
+from tasks.trade.paper_account import PaperAccount
 from tasks.trade.states import Trade
 from utils.constants import TODAY_MIDNIGHT
 from utils.logger.operators import get_logger
@@ -133,16 +133,17 @@ class MarketData:
 class TradingFlow:
     """Decides, once per bar, whether to trade, wait, or stop trading for the day."""
 
-    def __init__(self, market_data: MarketData) -> None:
+    def __init__(self, market_data: MarketData, paper_account: PaperAccount | None = None) -> None:
         self.directions_sell: list[Direction] = []
         self.direction_buy: Direction | None = None
         self.direction_in_stock: Direction | None = None
 
         self.market_data = market_data
+        self.paper_account = paper_account  # journals every bar's signal while trading is paused
 
         self.repeated_exception_count: int = 0
 
-    def get_action(self, portfolio: Portfolio, orders: Orders) -> FlowAction:
+    def get_action(self, portfolio: Portfolio | PaperAccount, orders: Orders | PaperAccount) -> FlowAction:
         self.directions_sell = []
         self.direction_buy = None
 
@@ -195,18 +196,18 @@ class TradingFlow:
         return FlowAction.TRADE
 
     def _pick_signal(self) -> Signal | None:
-        """The weighted score's signal. With SETTINGS.LIVE_ORDERS off it is only logged as [PAPER], nothing is
-        traded, and a failure is only logged."""
-        if SETTINGS.LIVE_ORDERS:
-            signal = self.market_data.weighted_signal()
-            self._log_signal(signal, prefix="")
-            return signal
+        """The weighted score's signal, journaled with its bar when trading on paper."""
+        signal = self.market_data.weighted_signal()
+        self._log_signal(signal, prefix="[PAPER] " if self.paper_account else "")
+        if self.paper_account and self.market_data.weighted_score is not None:
+            self.paper_account.record_bar(
+                bar_start=self.market_data.last_complete_bar_time,
+                close=self.market_data.last_complete_close,
+                score=self.market_data.weighted_score,
+                signal=signal,
+            )
 
-        try:
-            self._log_signal(self.market_data.weighted_signal(), prefix="[PAPER] ")
-        except Exception as error:
-            log.warning(f"[PAPER] weighted signal failed: {error}")
-        return None
+        return signal
 
     def _log_signal(self, signal: Signal | None, prefix: str) -> None:
         if not signal:
@@ -271,43 +272,49 @@ def _carry_out(action: FlowAction, flow: TradingFlow, trader: Trade, market_data
     flow.direction_in_stock = flow.direction_buy
 
 
+def _warn_about_real_positions() -> None:
+    """Paper trading never touches the real account, so a position left there has no exit but the user's own."""
+    portfolio = Portfolio()
+    portfolio.reload_positions()
+    for position in portfolio.positions:
+        log.warning(f"Trading is paused but the account holds {position.instrument.name}: sell it by hand")
+
+
 def trade() -> None:
     log.info(
         "Start trading {} on {} | {}{}".format(
-            "weighted signals" if SETTINGS.LIVE_ORDERS else "no signals (weighted on paper)",
+            "weighted signals" if SETTINGS.LIVE_ORDERS else "weighted signals on paper (trading is paused)",
             SETTINGS.NAME,
             SETTINGS.RESOLUTION,
             " | DRY_RUN" if DRY_RUN else "",
         ),
     )
     market_data = MarketData()
-    try:
-        market_data.load_weighted_model()
-    except ValueError:
-        if SETTINGS.LIVE_ORDERS:
-            raise
-        log.warning("No weighted model file yet; the weighted paper signals stay silent until one is trained")
+    weighted_model = market_data.load_weighted_model()
 
-    orders = Orders()
+    watchlists = Watchlists()
+    paper_account: PaperAccount | None = None
+    if SETTINGS.LIVE_ORDERS:
+        orders, portfolio = Orders(), Portfolio()
+    else:
+        _warn_about_real_positions()
+        paper_account = PaperAccount(watchlists, weighted_model)
+        orders = portfolio = paper_account
+
     orders.reload_active()
-
-    portfolio = Portfolio()
     portfolio.reload_positions()
     portfolio.reload_balance()
 
-    watchlists = Watchlists()
     watchlists.update_all()
-
-    transactions = Transactions()
 
     trader = Trade(
         orders=orders,
         portfolio=portfolio,
         watchlists=watchlists,
-        levels=WEIGHTED_LEVELS if SETTINGS.LIVE_ORDERS else ExitLevels(),
+        levels=WEIGHTED_LEVELS,
     )
 
-    flow = TradingFlow(market_data)
+    flow = TradingFlow(market_data, paper_account)
     connection_failures = 0
 
     while datetime.now() < datetime.combine(datetime.today(), SETTINGS.TIME.END) + timedelta(minutes=15):
@@ -341,5 +348,10 @@ def trade() -> None:
             trader.sell(Direction.BULL)
             raise error
 
+    if paper_account:
+        paper_account.finish_day()
+        return
+
+    transactions = Transactions()
     transactions.log_deals(only_today=True)
     transactions.save_daily_trading_stats()

@@ -12,6 +12,7 @@ from apis.avanza.operators.watchlists import Watchlists
 from config import DRY_RUN, SETTINGS
 from services.trading.tracked_position import ExitLevels, TrackedPosition
 from tasks.trade.models import Direction
+from tasks.trade.paper_account import PaperAccount
 from utils.logger.operators import get_logger
 
 log = get_logger()
@@ -47,7 +48,13 @@ class PriceState:
 
 
 class Trade:
-    def __init__(self, orders: Orders, portfolio: Portfolio, watchlists: Watchlists, levels: ExitLevels) -> None:
+    def __init__(
+        self,
+        orders: Orders | PaperAccount,
+        portfolio: Portfolio | PaperAccount,
+        watchlists: Watchlists,
+        levels: ExitLevels,
+    ) -> None:
         self.orders = orders
         self.portfolio = portfolio
         self.watchlists = watchlists
@@ -216,9 +223,9 @@ class Trade:
         # Same order as the backtest: stop loss, then the holding time
         exit_reason = None
         if tracked_position.confirm_stop_loss(underlying_price):
-            exit_reason = "Stop loss"
+            exit_reason = "stop_loss"
         elif tracked_position.confirm_hold_expiry():
-            exit_reason = "Holding time"
+            exit_reason = "holding_time"
 
         if exit_reason is None:
             log.debug(
@@ -232,7 +239,7 @@ class Trade:
             )
             return
 
-        log.info(f"{exit_reason} confirmed. Underlying price: {underlying_price}")
+        log.info(f"{exit_reason.replace('_', ' ').capitalize()} confirmed. Underlying price: {underlying_price}")
 
         for _ in range(5):
             self.portfolio.reload_positions(caller)
@@ -256,5 +263,5 @@ class Trade:
                 sell=price,
             )
 
-            self._replace_orders_with_sell(acquired_instrument, price=price, caller=caller)
+            self._replace_orders_with_sell(acquired_instrument, price=price, caller=exit_reason)
             self.orders.reload_active()
